@@ -1,0 +1,102 @@
+server:
+  port: 8081  # monolith runs on 8080
+
+spring:
+  application:
+    name: stock-selector-intraday
+  jackson:
+    serialization:
+      write-dates-as-timestamps: false
+
+  # ── PostgreSQL (same DB as algo-trading-monolith) ─────────────────────────
+  datasource:
+    url: jdbc:postgresql://ep-twilight-haze-a1t2g6eh.ap-southeast-1.aws.neon.tech:5432/neondb?sslmode=require
+    username: neondb_owner
+    password: npg_qK4o5DepPkxY
+    driver-class-name: org.postgresql.Driver
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate
+    show-sql: false
+    properties:
+      hibernate:
+        dialect: org.hibernate.dialect.PostgreSQLDialect
+  flyway:
+    enabled: true
+    locations: classpath:db/migration
+    baseline-on-migrate: true
+    # Own history table — prevents checksum conflicts with the monolith's
+    # flyway_schema_history (which already owns migrations V1–V7).
+    table: flyway_schema_history_selector
+
+# ── Groww Trading API (same keys as algo-trading-monolith) ───────────────────
+# Used to fetch historical candles and LTP from NSE via Groww's trading API.
+# The service auto-exchanges api-key + api-secret for a daily access token.
+groww:
+  base-url: https://api.groww.in
+  api-version: "1.0"
+  min-request-gap-ms: 150
+  api-key: "eyJraWQiOiJaTUtjVXciLCJhbGciOiJFUzI1NiJ9.eyJleHAiOjI1NjU5Mjk1MzYsImlhdCI6MTc3NzUyOTUzNiwibmJmIjoxNzc3NTI5NTM2LCJzdWIiOiJ7XCJ0b2tlblJlZklkXCI6XCJhMmZlYmM4Zi03Y2QwLTQ4NWEtOTc3My1kNTA2ZWIzZDcwNTFcIixcInZlbmRvckludGVncmF0aW9uS2V5XCI6XCJlMzFmZjIzYjA4NmI0MDZjODg3NGIyZjZkODQ5NTMxM1wiLFwidXNlckFjY291bnRJZFwiOlwiZDczNWVlZGMtMGUxYS00NjNkLTk5MmQtOWQ1MWYyZDcyZTc2XCIsXCJkZXZpY2VJZFwiOlwiZjhkODViNDEtNDVjNy01MTNmLWIzNGYtOWYzZDZkNTBkNmY5XCIsXCJzZXNzaW9uSWRcIjpcIjU5ZTRkYzRlLThiOTctNDdhNy1iNjY4LTQxOGNmOGZkNDdiZlwiLFwiYWRkaXRpb25hbERhdGFcIjpcIno1NC9NZzltdjE2WXdmb0gvS0EwYk1BSFptbHJqVEtDKzNYMWRpU21uOHBSTkczdTlLa2pWZDNoWjU1ZStNZERhWXBOVi9UOUxIRmtQejFFQisybTdRPT1cIixcInJvbGVcIjpcImF1dGgtdG90cFwiLFwic291cmNlSXBBZGRyZXNzXCI6XCIxMDMuMTYzLjY1LjE3MiwxNzIuNjguNzkuMTQxLDM1LjI0MS4yMy4xMjNcIixcInR3b0ZhRXhwaXJ5VHNcIjoyNTY1OTI5NTM2NjE1LFwidmVuZG9yTmFtZVwiOlwiZ3Jvd3dBcGlcIn0iLCJpc3MiOiJhcGV4LWF1dGgtcHJvZC1hcHAifQ.lgQEn5QXvikujgvEGvD76O7mvYGYzIxo0-5lZ0sWHK8Pjsaq2WTVgjmNxFMOvdHBJpfOz4xHaCAC9Sa5-jHLwQ"
+  api-secret: "aY@UoZob#oAD#E(9Z4zKLFU(g1l%*n)o"
+  # Paste a manually-generated access token here to skip the exchange flow.
+  access-token: ""
+
+# ── Data feed cache ───────────────────────────────────────────────────────────
+datafeed:
+  cache:
+    ttl-seconds: 60   # how long candle data is cached in memory
+
+# ── Stock selector settings ───────────────────────────────────────────────────
+selector:
+  top-n: 20                    # max symbols to emit as the final shortlist
+  min-rel-vol: 1.5             # today projected vol / 20d avg must exceed this
+  min-atr-pct: 1.0             # ATR(14) as % of price — minimum
+  max-atr-pct: 4.0             # ATR(14) as % of price — maximum
+  min-turnover-crore: 50.0     # minimum daily turnover in Crore INR
+  candle-days: 25              # daily candles fetched (ATR14 needs 15+)
+  buffer-multiplier: 2         # rerank top (topN × multiplier) symbols each cycle
+  batch-symbol-delay-ms: 0     # extra delay between symbols; Groww throttles internally
+  weight-rel-vol: 0.30         # scoring weights — must sum to 1.0
+  weight-atr: 0.25
+  weight-movement: 0.25
+  weight-liquidity: 0.20
+  symbol-valid-hours: 8        # symbols stay valid 8 hrs; selector overwrites every 30 min
+
+# ── Monolith feeder ───────────────────────────────────────────────────────────
+monolith:
+  base-url: http://localhost:8080
+  push-enabled: true          # true → auto-push shortlist to monolith after each scan
+  push-source: selector-service
+  connect-timeout-ms: 3000
+  read-timeout-ms: 5000
+
+# ── Telegram Notifications ───────────────────────────────────────────────────
+# Bot: @rj_algo_trader_intraday_bot
+# To get chat-id:
+#   1. Open Telegram → search @rj_algo_trader_intraday_bot → send /start
+#   2. Open in browser: https://api.telegram.org/bot<TOKEN>/getUpdates
+#   3. Copy result[0].message.chat.id and paste below
+notification:
+  telegram:
+    bot-token: "8699809887:AAEImsrIxSLAHRkMw8WCAHYoRY6Kp4Mh5Y0"
+    chat-id: "1169619987"
+
+# ── Actuator ──────────────────────────────────────────────────────────────────
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,metrics
+  endpoint:
+    health:
+      show-details: always
+
+# ── Logging ───────────────────────────────────────────────────────────────────
+logging:
+  level:
+    com.algotrading.selector: INFO
+    org.springframework.web.client: WARN
+    org.hibernate.SQL: WARN
+  pattern:
+    console: "%d{HH:mm:ss} | %-8level | %msg%n"
