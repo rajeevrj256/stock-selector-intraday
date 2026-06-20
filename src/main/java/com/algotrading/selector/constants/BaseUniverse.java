@@ -39,7 +39,7 @@ public final class BaseUniverse {
             // High-liquidity F&O additions
             "VEDL", "NMDC", "SAIL", "RECLTD", "PFC",
             "NHPC", "SJVN", "IOC", "HINDPETRO", "GAIL",
-            "ADANIGREEN", "ADANIPOWER", "TORNTPOWER", "CESC", "TATAELXSI"
+            "ADANIGREEN", "ADANIPOWER", "TORNTPOWER", "CESC", "TATAELXSI","Meesho"
     ));
 
 }
